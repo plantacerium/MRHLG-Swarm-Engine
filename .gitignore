@@ -1,0 +1,28 @@
+/*.rs.bk
+# Node / Astro
+node_modules/
+dist/
+.astro/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+env/
+# Runtime exports & generated dataset
+exports/
+mhlg_ollama_dataset.json
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
