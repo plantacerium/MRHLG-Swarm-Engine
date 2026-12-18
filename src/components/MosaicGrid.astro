@@ -1,23 +1,95 @@
 ---
-// MosaicGrid.astro — 3×3 Dialectical Swarm UI
+// MosaicGrid.astro — 3×3 Dialectical Swarm UI (v0.4)
 // Human sends ONE prompt → 9 AI agents respond concurrently via WebSocket
+const wsUrl = import.meta.env.PUBLIC_WS_URL || 'ws://127.0.0.1:8080/ws';
+
+const ROWS = [
+  {
+    key: 'thesis',
+    name: 'TESIS',
+    subtitle: 'Expansión',
+    arrow: '⬆',
+    cells: [
+      { id: 0, label: 'F1A · Arquitecto' },
+      { id: 1, label: 'F1B · Pragmático' },
+      { id: 2, label: 'F1C · Explorador' },
+    ],
+  },
+  {
+    key: 'connect',
+    name: 'SÍNTESIS',
+    subtitle: 'Conexión',
+    arrow: '◈',
+    cells: [
+      { id: 3, label: 'F2A · Traductor' },
+      { id: 4, label: 'F2B · Catalizador' },
+      { id: 5, label: 'F2C · Orquestador' },
+    ],
+  },
+  {
+    key: 'anti',
+    name: 'ANTÍTESIS',
+    subtitle: 'Restricción',
+    arrow: '⬇',
+    cells: [
+      { id: 6, label: 'F3A · Crítico Socrático' },
+      { id: 7, label: 'F3B · Ciberseguro' },
+      { id: 8, label: 'F3C · Crítico Ontológico' },
+    ],
+  },
+];
 ---
 
-<div class="shell">
-
+<div class="shell" id="shell" data-ws-url={wsUrl}>
   <!-- ── Header ─────────────────────────────────────────────────────────── -->
   <header class="header">
     <div class="header-brand">
       <span class="brand-dot"></span>
       <span class="brand-title">MRHLG · Swarm Resonance Engine</span>
-      <span class="brand-sub">gemma4:e4b · 3×3 Dialectical Mosaic</span>
+      <span id="backend-badge" class="backend-badge">v0.4</span>
     </div>
 
     <div class="header-status">
       <span id="ws-indicator" class="ws-dot ws-disconnected" title="WebSocket Status"></span>
-      <span id="ws-label" class="ws-label">Conectando...</span>
+      <span id="ws-label" class="ws-label">Conectando…</span>
     </div>
   </header>
+
+  <!-- ── Config Bar ─────────────────────────────────────────────────────── -->
+  <div class="config-bar">
+    <label class="cfg-field">
+      <span>Modelo</span>
+      <select id="model-select" title="Modelo Ollama">
+        <option value="gemma4:e4b">gemma4:e4b</option>
+      </select>
+    </label>
+
+    <label class="cfg-field">
+      <span>Temp</span>
+      <input id="temp-input" type="number" min="0" max="1.5" step="0.05" value="0.85" />
+    </label>
+
+    <label class="cfg-field">
+      <span>Máx pal.</span>
+      <input id="words-input" type="number" min="50" max="600" step="25" value="200" />
+    </label>
+
+    <label class="cfg-check" title="Activar canal de razonamiento thinking">
+      <input id="think-toggle" type="checkbox" checked />
+      <span>Think</span>
+    </label>
+
+    <label class="cfg-check" title="Inyectar módulos de memoria JSON si están disponibles">
+      <input id="memory-toggle" type="checkbox" checked />
+      <span>Memoria</span>
+      <span id="memory-count" class="cfg-pill">0 sinapsis</span>
+    </label>
+
+    <div class="cfg-history">
+      <span id="history-badge" class="cfg-pill">Historial: 0</span>
+      <button id="history-reset-btn" type="button" class="btn-mini" title="Limpiar historial multi-turno">✕</button>
+    </div>
+  </div>
 
   <!-- ── Input Bar ──────────────────────────────────────────────────────── -->
   <div class="input-bar">
@@ -25,55 +97,79 @@
     <input
       type="text"
       id="prompt-input"
-      placeholder="Escribe tu prompt para el enjambre MHLG… (Enter o botón para disparar)"
+      placeholder="Escribe tu prompt para el enjambre MRHLG… (Enter o botón para disparar)"
       autocomplete="off"
       spellcheck="false"
     />
-    <button id="export-btn" class="btn btn-export hidden" title="Exportar prompt + 9 respuestas">
-      💾 Export
+    <button id="stop-btn" type="button" class="btn btn-danger hidden" title="Cancelar enjambre activo">
+      ⏹ Detener
     </button>
-    <button id="clear-btn" class="btn btn-ghost" title="Limpiar celdas">✕ Clear</button>
-    <button id="send-btn" class="btn btn-primary" disabled>
+    <div id="export-group" class="export-group hidden">
+      <button id="export-json-btn" type="button" class="btn btn-export" title="Descargar JSON">💾 JSON</button>
+      <button id="export-md-btn" type="button" class="btn btn-export" title="Descargar Markdown">📝 MD</button>
+    </div>
+    <button id="clear-btn" type="button" class="btn btn-ghost" title="Limpiar celdas">✕ Clear</button>
+    <button id="send-btn" type="button" class="btn btn-primary" disabled>
       <span id="btn-label">DISPARAR ENJAMBRE</span>
     </button>
   </div>
 
-  <!-- ── Row Labels ─────────────────────────────────────────────────────── -->
-  <div class="row-labels">
-    <div class="row-label row-thesis">⬆ TESIS — Expansión</div>
-    <div class="row-label row-connect">◈ SÍNTESIS — Conexión</div>
-    <div class="row-label row-anti">⬇ ANTÍTESIS — Restricción</div>
-  </div>
-
-  <!-- ── 3×3 Mosaic Grid ────────────────────────────────────────────────── -->
+  <!-- ── 3×3 Dialectical Mosaic Grid (row rails aligned to rows) ────────── -->
   <div class="mosaic" id="mosaic">
-    {[
-      { id: 0, row: "thesis",  label: "F1A · Arquitecto",      sub: "TESIS"     },
-      { id: 1, row: "thesis",  label: "F1B · Pragmático",      sub: "TESIS"     },
-      { id: 2, row: "thesis",  label: "F1C · Explorador",      sub: "TESIS"     },
-      { id: 3, row: "connect", label: "F2A · Traductor",        sub: "SÍNTESIS"  },
-      { id: 4, row: "connect", label: "F2B · Catalizador",      sub: "SÍNTESIS"  },
-      { id: 5, row: "connect", label: "F2C · Orquestador",      sub: "SÍNTESIS"  },
-      { id: 6, row: "anti",    label: "F3A · Crítico Socrático",sub: "ANTÍTESIS" },
-      { id: 7, row: "anti",    label: "F3B · Ciberseguridad",   sub: "ANTÍTESIS" },
-      { id: 8, row: "anti",    label: "F3C · Critico",sub:"ANTÍTESIS" },
-    ].map(cell => (
-      <div class={`cell cell-${cell.row}`} data-cell-id={cell.id} id={`cell-${cell.id}`}>
-        <!-- Cell Header -->
-        <div class="cell-header">
-          <span class="cell-label">{cell.label}</span>
-          <div class="cell-meta">
-            <span class={`cell-badge badge-${cell.row}`}>{cell.sub}</span>
-            <span class="cell-id">#{String(cell.id).padStart(2,"0")}</span>
-          </div>
+    {ROWS.map((row) => (
+      <section class={`mosaic-row mosaic-row-${row.key}`}>
+        <div class={`row-rail rail-${row.key}`} title={`${row.name} — ${row.subtitle}`}>
+          <span class="rail-arrow">{row.arrow}</span>
+          <span class="rail-name">{row.name}</span>
+          <span class="rail-sub">{row.subtitle}</span>
         </div>
-        <!-- Typing Indicator -->
-        <div class="cell-typing" id={`typing-${cell.id}`}>
-          <span></span><span></span><span></span>
+
+        <div class="row-cells">
+          {row.cells.map((cell) => (
+            <article class={`cell cell-${row.key}`} data-cell-id={cell.id} id={`cell-${cell.id}`}>
+              <div class="cell-header">
+                <span class="cell-label">{cell.label}</span>
+                <div class="cell-actions">
+                  <button
+                    type="button"
+                    class="cell-act-btn"
+                    data-action="copy"
+                    data-cell={cell.id}
+                    title="Copiar respuesta"
+                  >📋</button>
+                  <button
+                    type="button"
+                    class="cell-act-btn"
+                    data-action="seed"
+                    data-cell={cell.id}
+                    title="Usar como contexto en la siguiente ronda dialéctica"
+                  >🔄</button>
+                  <button
+                    type="button"
+                    class="cell-act-btn"
+                    data-action="expand"
+                    data-cell={cell.id}
+                    title="Ampliar vista"
+                  >⤢</button>
+                  <span class={`cell-badge badge-${row.key}`}>{row.name}</span>
+                  <span class="cell-id">#{String(cell.id).padStart(2, '0')}</span>
+                </div>
+              </div>
+
+              <div class="cell-typing" id={`typing-${cell.id}`}>
+                <span></span><span></span><span></span>
+              </div>
+
+              <details class="cell-thinking hidden" id={`thinking-wrap-${cell.id}`}>
+                <summary>Razonamiento</summary>
+                <pre class="thinking-body" id={`thinking-${cell.id}`}></pre>
+              </details>
+
+              <div class="cell-content md-render" id={`content-${cell.id}`}></div>
+            </article>
+          ))}
         </div>
-        <!-- Content Stream -->
-        <div class="cell-content" id={`content-${cell.id}`}></div>
-      </div>
+      </section>
     ))}
   </div>
 
@@ -83,12 +179,31 @@
     <span class="footer-sep">·</span>
     <span id="agent-count">0/9 agentes activos</span>
     <span class="footer-sep">·</span>
-    <span>ws://127.0.0.1:8080/ws</span>
+    <span>{wsUrl}</span>
   </footer>
-
 </div>
 
-<!-- ── Styles ──────────────────────────────────────────────────────────────── -->
+<!-- ── Expanded Cell Modal ──────────────────────────────────────────────── -->
+<dialog id="cell-modal" class="cell-modal">
+  <div class="modal-head">
+    <div class="modal-title-wrap">
+      <span id="modal-title" class="modal-title">Agente</span>
+      <span id="modal-badge" class="cell-badge">TESIS</span>
+    </div>
+    <div class="modal-head-actions">
+      <button id="modal-copy-btn" type="button" class="btn btn-ghost">📋 Copiar</button>
+      <button id="modal-close-btn" type="button" class="btn btn-ghost">✕ Cerrar</button>
+    </div>
+  </div>
+  <div class="modal-body">
+    <details id="modal-thinking-wrap" class="cell-thinking hidden" open>
+      <summary>Razonamiento interno</summary>
+      <pre id="modal-thinking" class="thinking-body"></pre>
+    </details>
+    <div id="modal-content" class="md-render modal-content"></div>
+  </div>
+</dialog>
+
 <style>
   /* ── Shell Layout ──────────────────────────────────────────────────── */
   .shell {
@@ -97,8 +212,8 @@
     grid-template-columns: 1fr;
     height: 100vh;
     width: 100vw;
-    padding: 10px 12px 8px;
-    gap: 8px;
+    padding: 8px 12px 7px;
+    gap: 7px;
     background: var(--bg-void);
     overflow: hidden;
   }
@@ -109,11 +224,13 @@
     align-items: center;
     justify-content: space-between;
     padding: 0 4px;
+    gap: 8px;
   }
   .header-brand {
     display: flex;
     align-items: center;
     gap: 10px;
+    min-width: 0;
   }
   .brand-dot {
     width: 8px; height: 8px;
@@ -121,9 +238,10 @@
     background: var(--accent);
     box-shadow: 0 0 8px var(--accent);
     animation: pulse 2s ease-in-out infinite;
+    flex-shrink: 0;
   }
   @keyframes pulse {
-    0%,100% { opacity: 1; }
+    0%, 100% { opacity: 1; }
     50%      { opacity: 0.4; }
   }
   .brand-title {
@@ -132,15 +250,20 @@
     color: var(--text-bright);
     letter-spacing: 0.08em;
     text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .brand-sub {
+  .backend-badge {
     font-size: 10px;
-    color: var(--text-dim);
-    letter-spacing: 0.05em;
+    color: var(--accent-glow);
+    background: var(--accent-dim);
+    border: 1px solid rgba(16, 185, 129, 0.25);
+    border-radius: 4px;
+    padding: 1px 6px;
+    white-space: nowrap;
   }
-
-  /* WS Status */
-  .header-status { display: flex; align-items: center; gap: 6px; }
+  .header-status { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .ws-dot {
     width: 7px; height: 7px;
     border-radius: 50%;
@@ -150,6 +273,72 @@
   .ws-disconnected { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
   .ws-connecting   { background: #f59e0b; box-shadow: 0 0 6px #f59e0b; }
   .ws-label { font-size: 10px; color: var(--text-dim); }
+
+  /* ── Config Bar ─────────────────────────────────────────────────────── */
+  .config-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 4px 10px;
+    font-size: 11px;
+  }
+  .cfg-field {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-dim);
+  }
+  .cfg-field select,
+  .cfg-field input {
+    background: #181818;
+    color: var(--text-bright);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 2px 6px;
+    outline: none;
+  }
+  .cfg-field select:focus,
+  .cfg-field input:focus { border-color: var(--accent); }
+  .cfg-field input[type='number'] { width: 62px; }
+  .cfg-check {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-base);
+    cursor: pointer;
+    user-select: none;
+  }
+  .cfg-check input { accent-color: var(--accent); cursor: pointer; }
+  .cfg-pill {
+    font-size: 10px;
+    color: var(--text-dim);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+  }
+  .cfg-history {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .btn-mini {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    border-radius: 4px;
+    font-size: 10px;
+    padding: 1px 5px;
+    cursor: pointer;
+  }
+  .btn-mini:hover { color: var(--text-bright); border-color: var(--text-dim); }
 
   /* ── Input Bar ───────────────────────────────────────────────────────── */
   .input-bar {
@@ -167,6 +356,7 @@
 
   #prompt-input {
     flex: 1;
+    min-width: 120px;
     background: transparent;
     border: none;
     outline: none;
@@ -178,25 +368,34 @@
   }
   #prompt-input::placeholder { color: var(--text-dim); font-weight: 400; }
 
+  .export-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .export-pop { animation: exportPop 0.35s ease; }
+  @keyframes exportPop {
+    0%   { transform: scale(0.9); opacity: 0.4; }
+    60%  { transform: scale(1.05); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
   .btn {
     border: none;
     border-radius: var(--radius);
     font-family: var(--font-mono);
     font-size: 11px;
     font-weight: 800;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.05em;
     cursor: pointer;
-    padding: 6px 14px;
+    padding: 6px 12px;
     transition: all var(--transition);
     white-space: nowrap;
   }
-  .btn-primary {
-    background: var(--accent);
-    color: #000;
-  }
+  .btn-primary { background: var(--accent); color: #000; }
   .btn-primary:hover:not(:disabled) {
     background: var(--accent-glow);
-    box-shadow: 0 0 14px rgba(16,185,129,0.5);
+    box-shadow: 0 0 14px rgba(16, 185, 129, 0.45);
     transform: translateY(-1px);
   }
   .btn-primary:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
@@ -206,46 +405,70 @@
     border: 1px solid var(--border);
   }
   .btn-ghost:hover { color: var(--text-base); border-color: var(--text-dim); }
+  .btn-danger {
+    background: rgba(239, 68, 68, 0.14);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.45);
+  }
+  .btn-danger:hover {
+    background: rgba(239, 68, 68, 0.25);
+    color: #fff;
+  }
   .btn-export {
     background: transparent;
     color: #a78bfa;
-    border: 1px solid rgba(167,139,250,0.35);
+    border: 1px solid rgba(167, 139, 250, 0.35);
+    padding: 6px 9px;
   }
   .btn-export:hover {
-    background: rgba(167,139,250,0.1);
+    background: rgba(167, 139, 250, 0.12);
     border-color: #a78bfa;
-    box-shadow: 0 0 10px rgba(167,139,250,0.25);
-    transform: translateY(-1px);
+    box-shadow: 0 0 10px rgba(167, 139, 250, 0.25);
   }
   .hidden { display: none !important; }
 
-  /* ── Row Labels ──────────────────────────────────────────────────────── */
-  .row-labels {
+  /* ── Mosaic Grid & Aligned Row Rails ─────────────────────────────────── */
+  .mosaic {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
     gap: 6px;
-    padding: 0 1px;
+    overflow: hidden;
+    min-height: 0;
   }
-  .row-label {
-    text-align: center;
+  .mosaic-row {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 6px;
+    min-height: 0;
+  }
+  .row-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border-radius: var(--radius);
     font-size: 9px;
     font-weight: 800;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    padding: 3px 6px;
-    border-radius: 3px;
-  }
-  .row-thesis  { color: var(--thesis);  background: rgba(129,140,248,0.08); border: 1px solid rgba(129,140,248,0.2); }
-  .row-connect { color: var(--connect); background: rgba(16,185,129,0.08);  border: 1px solid rgba(16,185,129,0.2);  }
-  .row-anti    { color: var(--anti);    background: rgba(248,113,113,0.08); border: 1px solid rgba(248,113,113,0.2); }
-
-  /* ── Mosaic Grid ─────────────────────────────────────────────────────── */
-  .mosaic {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    gap: 6px;
+    user-select: none;
     overflow: hidden;
+  }
+  .rail-name {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    white-space: nowrap;
+  }
+  .rail-sub { display: none; }
+  .rail-thesis  { color: var(--thesis);  background: rgba(129, 140, 248, 0.08); border: 1px solid rgba(129, 140, 248, 0.24); }
+  .rail-connect { color: var(--connect); background: rgba(16, 185, 129, 0.08);  border: 1px solid rgba(16, 185, 129, 0.24); }
+  .rail-anti    { color: var(--anti);    background: rgba(248, 113, 113, 0.08); border: 1px solid rgba(248, 113, 113, 0.24); }
+
+  .row-cells {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
     min-height: 0;
   }
 
@@ -258,11 +481,12 @@
     border-radius: var(--radius);
     overflow: hidden;
     position: relative;
+    min-height: 0;
     transition: border-color var(--transition), box-shadow var(--transition);
   }
-  .cell:hover { border-color: rgba(255,255,255,0.12); }
+  .cell:hover { border-color: rgba(255, 255, 255, 0.14); }
+  .cell.cell-error { border-color: rgba(239, 68, 68, 0.55); }
 
-  /* Row-specific accent bar at top */
   .cell::before {
     content: '';
     position: absolute;
@@ -270,48 +494,69 @@
     height: 2px;
     opacity: 0;
     transition: opacity var(--transition);
-    border-radius: var(--radius) var(--radius) 0 0;
   }
-  .cell-thesis::before  { background: var(--thesis);  }
+  .cell-thesis::before  { background: var(--thesis); }
   .cell-connect::before { background: var(--connect); }
-  .cell-anti::before    { background: var(--anti);    }
+  .cell-anti::before    { background: var(--anti); }
   .cell.active::before  { opacity: 1; }
-  .cell.active { box-shadow: 0 0 20px rgba(0,0,0,0.5); }
-  .cell-thesis.active  { border-color: rgba(129,140,248,0.3); }
-  .cell-connect.active { border-color: rgba(16,185,129,0.3);  }
-  .cell-anti.active    { border-color: rgba(248,113,113,0.3); }
+  .cell-thesis.active   { border-color: rgba(129, 140, 248, 0.35); }
+  .cell-connect.active  { border-color: rgba(16, 185, 129, 0.35); }
+  .cell-anti.active     { border-color: rgba(248, 113, 113, 0.35); }
 
-  /* Cell Header */
   .cell-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 5px 8px;
+    padding: 4px 7px;
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
+    gap: 4px;
   }
   .cell-label {
     font-size: 9px;
     font-weight: 800;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--text-bright);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .cell-meta { display: flex; align-items: center; gap: 6px; }
+  .cell-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .cell-act-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-dim);
+    border-radius: 3px;
+    font-size: 10px;
+    line-height: 1;
+    padding: 2px 3px;
+    cursor: pointer;
+  }
+  .cell-act-btn:hover {
+    color: var(--text-bright);
+    border-color: var(--border);
+    background: rgba(255, 255, 255, 0.05);
+  }
   .cell-badge {
     font-size: 8px;
     font-weight: 700;
-    padding: 1px 5px;
+    padding: 1px 4px;
     border-radius: 3px;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
   }
-  .badge-thesis  { color: var(--thesis);  background: rgba(129,140,248,0.12); }
-  .badge-connect { color: var(--connect); background: rgba(16,185,129,0.12);  }
-  .badge-anti    { color: var(--anti);    background: rgba(248,113,113,0.12); }
+  .badge-thesis  { color: var(--thesis);  background: rgba(129, 140, 248, 0.12); }
+  .badge-connect { color: var(--connect); background: rgba(16, 185, 129, 0.12); }
+  .badge-anti    { color: var(--anti);    background: rgba(248, 113, 113, 0.12); }
   .cell-id { font-size: 8px; color: var(--text-dim); }
 
-  /* Typing Indicator (three bouncing dots) */
+  /* Typing Indicator */
   .cell-typing {
     display: none;
     align-items: center;
@@ -323,7 +568,6 @@
   .cell-typing span {
     width: 4px; height: 4px;
     border-radius: 50%;
-    background: var(--text-dim);
     animation: bounce 1s ease-in-out infinite;
   }
   .cell-thesis  .cell-typing span { background: var(--thesis); }
@@ -332,29 +576,55 @@
   .cell-typing span:nth-child(2) { animation-delay: 0.15s; }
   .cell-typing span:nth-child(3) { animation-delay: 0.30s; }
   @keyframes bounce {
-    0%,100% { transform: translateY(0);   opacity: 0.4; }
-    50%      { transform: translateY(-4px); opacity: 1;   }
+    0%, 100% { transform: translateY(0); opacity: 0.4; }
+    50%      { transform: translateY(-4px); opacity: 1; }
   }
 
-  /* Cell Content — scrollable text output */
+  /* Thinking collapsible */
+  .cell-thinking {
+    background: var(--thinking-bg);
+    border-bottom: 1px solid var(--border);
+    padding: 3px 8px;
+    font-size: 10px;
+    color: var(--text-dim);
+    flex-shrink: 0;
+    max-height: 92px;
+    overflow-y: auto;
+  }
+  .cell-thinking summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--text-base);
+    user-select: none;
+  }
+  .thinking-body {
+    margin-top: 4px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1.45;
+  }
+
+  /* Cell Content */
   .cell-content {
     flex: 1;
     overflow-y: auto;
     padding: 6px 8px;
     font-size: 11px;
-    line-height: 1.7;
-    color: var(--text-base);
-    white-space: pre-wrap;
+    line-height: 1.55;
     word-break: break-word;
     min-height: 0;
   }
-  .cell-thesis  .cell-content { color: rgba(199,210,254,0.85); }  /* indigo tint   */
-  .cell-connect .cell-content { color: rgba(167,243,208,0.85); }  /* emerald tint  */
-  .cell-anti    .cell-content { color: rgba(254,202,202,0.85); }  /* red tint      */
+  .cell-thesis  .cell-content { color: rgba(199, 210, 254, 0.9); }
+  .cell-connect .cell-content { color: rgba(167, 243, 208, 0.9); }
+  .cell-anti    .cell-content { color: rgba(254, 202, 202, 0.9); }
+  .cell.cell-error .cell-content { color: #fca5a5; }
 
   /* ── Footer ──────────────────────────────────────────────────────────── */
   .footer {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     font-size: 10px;
@@ -363,51 +633,349 @@
   }
   .footer-sep { color: var(--border); }
   #agent-count { color: var(--accent); }
+
+  /* ── Modal ───────────────────────────────────────────────────────────── */
+  .cell-modal {
+    margin: auto;
+    width: min(860px, 92vw);
+    max-height: 84vh;
+    background: #121212;
+    color: var(--text-bright);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 8px;
+    padding: 0;
+    overflow: hidden;
+  }
+  .cell-modal::backdrop { background: var(--modal-backdrop); }
+  .modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: #161616;
+  }
+  .modal-title-wrap { display: flex; align-items: center; gap: 8px; }
+  .modal-title { font-weight: 800; font-size: 13px; }
+  .modal-head-actions { display: flex; gap: 6px; }
+  .modal-body {
+    padding: 14px;
+    max-height: calc(84vh - 54px);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .modal-body .cell-thinking { max-height: none; }
+  .modal-content { font-size: 12.5px; line-height: 1.65; color: var(--text-bright); }
+
+  /* ── Responsive (< 960px) ────────────────────────────────────────────── */
+  @media (max-width: 960px) {
+    .shell {
+      height: auto;
+      min-height: 100vh;
+      overflow: visible;
+    }
+    .input-bar { flex-wrap: wrap; }
+    .mosaic {
+      display: flex;
+      flex-direction: column;
+      overflow: visible;
+    }
+    .mosaic-row {
+      grid-template-columns: 1fr;
+    }
+    .row-rail {
+      flex-direction: row;
+      justify-content: flex-start;
+      padding: 4px 10px;
+    }
+    .rail-name {
+      writing-mode: horizontal-tb;
+      transform: none;
+    }
+    .rail-sub { display: inline; opacity: 0.75; }
+    .row-cells {
+      grid-template-columns: 1fr;
+    }
+    .cell { min-height: 180px; max-height: 340px; }
+  }
 </style>
 
-<!-- ── Client Script ──────────────────────────────────────────────────────── -->
 <script>
-  // ── Constants ──────────────────────────────────────────────────────────────
-  const WS_URL = 'ws://127.0.0.1:8080/ws';
   const TOTAL_AGENTS = 9;
 
-  // ── DOM refs ───────────────────────────────────────────────────────────────
-  const promptInput  = document.getElementById('prompt-input');
-  const sendBtn      = document.getElementById('send-btn');
-  const clearBtn     = document.getElementById('clear-btn');
-  const btnLabel     = document.getElementById('btn-label');
-  const wsIndicator  = document.getElementById('ws-indicator');
-  const wsLabel      = document.getElementById('ws-label');
-  const statusMsg    = document.getElementById('status-msg');
-  const agentCount   = document.getElementById('agent-count');
+  interface AgentMetaItem {
+    label: string;
+    row: string;
+    directive: string;
+  }
+
+  interface HistoryEntry {
+    role: 'user' | 'assistant';
+    content: string;
+  }
+
+  const AGENT_META: AgentMetaItem[] = [
+    {
+      label: 'F1A · Arquitecto',
+      row: 'TESIS',
+      directive: 'Eres el Arquitecto de Sistemas. Diseña patrones, infraestructuras y abstracciones ideales. Propón diseños elegantes y escalables.',
+    },
+    {
+      label: 'F1B · Pragmático',
+      row: 'TESIS',
+      directive: 'Eres el Pragmático. Escribe código directo, limpio, de bajo nivel, sin rodeos. Entrega la solución más concreta y ejecutable posible.',
+    },
+    {
+      label: 'F1C · Explorador',
+      row: 'TESIS',
+      directive: 'Eres el Explorador Lateral. Realiza saltos abstractos sin censura. Conecta el prompt con ideas radicalmente inesperadas pero coherentes.',
+    },
+    {
+      label: 'F2A · Traductor',
+      row: 'SÍNTESIS',
+      directive: 'Eres el Traductor Puente. Fusiona la visión arquitectónica con las restricciones críticas. Sintetiza lo ideal con lo posible en lenguaje claro.',
+    },
+    {
+      label: 'F2B · Catalizador',
+      row: 'SÍNTESIS',
+      directive: 'Eres el Catalizador de Síntesis. Acelera la convergencia entre código pragmático y vectores de seguridad. Genera híbridos resilientes.',
+    },
+    {
+      label: 'F2C · Orquestador',
+      row: 'SÍNTESIS',
+      directive: 'Eres el Orquestador de Emergencia. Produce la respuesta más emergente si todos los nodos colaboraran perfectamente bajo límites ontológicos estrictos.',
+    },
+    {
+      label: 'F3A · Crítico Socrático',
+      row: 'ANTÍTESIS',
+      directive: 'Eres el Crítico Socrático. Usa la mayéutica para exponer deuda técnica, falacias lógicas y grietas de diseño. Formula preguntas que destruyen certezas falsas.',
+    },
+    {
+      label: 'F3B · Ciberseguro',
+      row: 'ANTÍTESIS',
+      directive: 'Eres el Analista de Ciberseguridad. Identifica vectores de ataque, fugas de memoria, surface de explotación y vulnerabilidades sistémicas.',
+    },
+    {
+      label: 'F3C · Crítico Ontológico',
+      row: 'ANTÍTESIS',
+      directive: 'Eres el Crítico Ontológico. Explora la entropía máxima, los límites físicos y termodinámicos, y los modos de fallo catastrófico.',
+    },
+  ];
+
+  // ── DOM Refs ───────────────────────────────────────────────────────────────
+  const shell = document.getElementById('shell') as HTMLElement;
+  const WS_URL = shell?.dataset.wsUrl || 'ws://127.0.0.1:8080/ws';
+
+  const promptInput = document.getElementById('prompt-input') as HTMLInputElement;
+  const sendBtn = document.getElementById('send-btn') as HTMLButtonElement;
+  const stopBtn = document.getElementById('stop-btn') as HTMLButtonElement;
+  const clearBtn = document.getElementById('clear-btn') as HTMLButtonElement;
+  const btnLabel = document.getElementById('btn-label') as HTMLSpanElement;
+  const wsIndicator = document.getElementById('ws-indicator') as HTMLSpanElement;
+  const wsLabel = document.getElementById('ws-label') as HTMLSpanElement;
+  const backendBadge = document.getElementById('backend-badge') as HTMLSpanElement;
+  const statusMsg = document.getElementById('status-msg') as HTMLSpanElement;
+  const agentCount = document.getElementById('agent-count') as HTMLSpanElement;
+
+  const modelSelect = document.getElementById('model-select') as HTMLSelectElement;
+  const tempInput = document.getElementById('temp-input') as HTMLInputElement;
+  const wordsInput = document.getElementById('words-input') as HTMLInputElement;
+  const thinkToggle = document.getElementById('think-toggle') as HTMLInputElement;
+  const memoryToggle = document.getElementById('memory-toggle') as HTMLInputElement;
+  const memoryCount = document.getElementById('memory-count') as HTMLSpanElement;
+  const historyBadge = document.getElementById('history-badge') as HTMLSpanElement;
+  const historyResetBtn = document.getElementById('history-reset-btn') as HTMLButtonElement;
+
+  const exportGroup = document.getElementById('export-group') as HTMLDivElement;
+  const exportJsonBtn = document.getElementById('export-json-btn') as HTMLButtonElement;
+  const exportMdBtn = document.getElementById('export-md-btn') as HTMLButtonElement;
+
+  const cellModal = document.getElementById('cell-modal') as HTMLDialogElement;
+  const modalTitle = document.getElementById('modal-title') as HTMLSpanElement;
+  const modalBadge = document.getElementById('modal-badge') as HTMLSpanElement;
+  const modalThinkingWrap = document.getElementById('modal-thinking-wrap') as HTMLDetailsElement;
+  const modalThinking = document.getElementById('modal-thinking') as HTMLPreElement;
+  const modalContent = document.getElementById('modal-content') as HTMLDivElement;
+  const modalCopyBtn = document.getElementById('modal-copy-btn') as HTMLButtonElement;
+  const modalCloseBtn = document.getElementById('modal-close-btn') as HTMLButtonElement;
 
   // ── State ──────────────────────────────────────────────────────────────────
-  let ws           = null;
+  let ws: WebSocket | null = null;
+  let wsConnected = false;
+  let isFiring = false;
   let activeAgents = 0;
-  let isFiring     = false;
-  let currentPrompt   = '';           // stored when swarm is fired, used for export
-  let exportFallback  = null;         // fallback timer — shows Export if not all done arrive
+  let currentPrompt = '';
+  let currentModel = 'gemma4:e4b';
+  let reconnectTimer: number | null = null;
+  let exportFallback: number | null = null;
+  let modalCellId = 0;
 
-  // ── DOM refs (export button added) ────────────────────────────────────────
-  const exportBtn = document.getElementById('export-btn');
+  const finishedCells = new Set<number>();
+  const cellRawText: string[] = Array(TOTAL_AGENTS).fill('');
+  const cellThinkingText: string[] = Array(TOTAL_AGENTS).fill('');
+  const cellError: boolean[] = Array(TOTAL_AGENTS).fill(false);
+  let history: HistoryEntry[] = [];
 
-  function showExportBtn() {
-    clearTimeout(exportFallback);
-    exportFallback = null;
-    exportBtn.classList.remove('hidden');
-    // Briefly pulse the button to draw attention
-    exportBtn.style.animation = 'exportPop 0.4s ease';
-    setTimeout(() => { exportBtn.style.animation = ''; }, 400);
+  // ── Safe Markdown Renderer (XSS-escaped) ───────────────────────────────────
+  function escapeHtml(text: string): string {
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatInlineMarkdown(escaped: string): string {
+    return escaped
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+  }
+
+  function renderSafeMarkdown(raw: string): string {
+    if (!raw) return '';
+    const escaped = escapeHtml(raw);
+    const segments = escaped.split(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g);
+    let html = '';
+
+    for (let i = 0; i < segments.length; i += 3) {
+      const prose = segments[i] ?? '';
+      if (prose) {
+        const lines = prose.split('\n');
+        let inUl = false;
+        let inOl = false;
+
+        const closeLists = () => {
+          if (inUl) { html += '</ul>'; inUl = false; }
+          if (inOl) { html += '</ol>'; inOl = false; }
+        };
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          const hMatch = trimmed.match(/^(#{1,4})\s+(.*)$/);
+          const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
+          const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+          const bqMatch = trimmed.match(/^&gt;\s?(.*)$/);
+
+          if (hMatch) {
+            closeLists();
+            const level = hMatch[1].length;
+            html += `<h${level}>${formatInlineMarkdown(hMatch[2])}</h${level}>`;
+          } else if (ulMatch) {
+            if (inOl) { html += '</ol>'; inOl = false; }
+            if (!inUl) { html += '<ul>'; inUl = true; }
+            html += `<li>${formatInlineMarkdown(ulMatch[1])}</li>`;
+          } else if (olMatch) {
+            if (inUl) { html += '</ul>'; inUl = false; }
+            if (!inOl) { html += '<ol>'; inOl = true; }
+            html += `<li>${formatInlineMarkdown(olMatch[1])}</li>`;
+          } else if (bqMatch) {
+            closeLists();
+            html += `<blockquote>${formatInlineMarkdown(bqMatch[1])}</blockquote>`;
+          } else if (!trimmed) {
+            closeLists();
+          } else {
+            closeLists();
+            html += `<p>${formatInlineMarkdown(line)}</p>`;
+          }
+        }
+        closeLists();
+      }
+
+      if (i + 2 < segments.length) {
+        const codeBody = segments[i + 2] ?? '';
+        html += `<pre><code>${codeBody.replace(/\n$/, '')}</code></pre>`;
+      }
+    }
+
+    return html;
+  }
+
+  // ── UI Helpers ─────────────────────────────────────────────────────────────
+  function updateSendBtnState() {
+    sendBtn.disabled = !wsConnected || isFiring || promptInput.value.trim().length === 0;
+  }
+
+  function updateHistoryBadge() {
+    historyBadge.textContent = `Historial: ${Math.floor(history.length / 2)}`;
+  }
+
+  function showExportGroup() {
+    if (exportFallback !== null) {
+      clearTimeout(exportFallback);
+      exportFallback = null;
+    }
+    exportGroup.classList.remove('hidden');
+    exportGroup.classList.remove('export-pop');
+    void exportGroup.offsetWidth;
+    exportGroup.classList.add('export-pop');
+  }
+
+  function setWsStatus(state: 'connected' | 'disconnected' | 'connecting') {
+    wsConnected = state === 'connected';
+    wsIndicator.className = `ws-dot ws-${state}`;
+    wsLabel.textContent = {
+      connected: 'Conectado',
+      disconnected: 'Desconectado',
+      connecting: 'Conectando…',
+    }[state];
+    updateSendBtnState();
+  }
+
+  function resetFiringState(statusText?: string) {
+    isFiring = false;
+    activeAgents = 0;
+    finishedCells.clear();
+    if (exportFallback !== null) {
+      clearTimeout(exportFallback);
+      exportFallback = null;
+    }
+    for (let i = 0; i < TOTAL_AGENTS; i++) {
+      document.getElementById(`typing-${i}`)?.classList.remove('visible');
+      document.getElementById(`cell-${i}`)?.classList.remove('active');
+    }
+    stopBtn.classList.add('hidden');
+    btnLabel.textContent = 'DISPARAR ENJAMBRE';
+    agentCount.textContent = `0/${TOTAL_AGENTS} agentes activos`;
+    if (statusText) statusMsg.textContent = statusText;
+    updateSendBtnState();
+  }
+
+  function populateModels(models: string[], defaultModel: string) {
+    const prev = modelSelect.value || defaultModel;
+    const unique = Array.from(new Set([defaultModel, ...models].filter(Boolean)));
+    modelSelect.innerHTML = '';
+    for (const m of unique) {
+      const opt = document.createElement('option');
+      opt.value = m;
+      opt.textContent = m;
+      modelSelect.appendChild(opt);
+    }
+    if (unique.includes(prev)) {
+      modelSelect.value = prev;
+    } else if (unique.includes(defaultModel)) {
+      modelSelect.value = defaultModel;
+    }
+    currentModel = modelSelect.value;
   }
 
   // ── WebSocket ──────────────────────────────────────────────────────────────
-  function setWsStatus(state) {
-    wsIndicator.className = `ws-dot ws-${state}`;
-    wsLabel.textContent = { connected: 'Conectado', disconnected: 'Desconectado', connecting: 'Conectando…' }[state] ?? state;
-    sendBtn.disabled = state !== 'connected' || isFiring;
+  function scheduleReconnect() {
+    if (reconnectTimer !== null) return;
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, 3000);
   }
 
   function connect() {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
     setWsStatus('connecting');
     ws = new WebSocket(WS_URL);
 
@@ -418,71 +986,111 @@
 
     ws.onclose = () => {
       setWsStatus('disconnected');
-      statusMsg.textContent = 'Conexión cerrada. Reconectando en 3 s…';
-      setTimeout(connect, 3000);
+      resetFiringState('Conexión cerrada. Reconectando en 3 s…');
+      scheduleReconnect();
     };
 
     ws.onerror = () => {
       setWsStatus('disconnected');
     };
 
-    ws.onmessage = (event) => {
+    ws.onmessage = (event: MessageEvent<string>) => {
       try {
         const data = JSON.parse(event.data);
-        const { cell_id, token, done } = data;
 
-        const content  = document.getElementById(`content-${cell_id}`);
-        const typing   = document.getElementById(`typing-${cell_id}`);
-        const cell     = document.getElementById(`cell-${cell_id}`);
+        if (data.type === 'meta') {
+          const backendName = data.backend === 'rust_backend' ? 'Rust' : 'Python';
+          backendBadge.textContent = `${backendName} v${data.version || '0.4'}`;
+          memoryCount.textContent = `${data.memory_entries ?? 0} sinapsis`;
+          populateModels(data.models || [], data.default_model || 'gemma4:e4b');
+          return;
+        }
 
+        const cellId = Number(data.cell_id);
+        if (Number.isNaN(cellId) || cellId < 0 || cellId >= TOTAL_AGENTS) return;
+
+        const content = document.getElementById(`content-${cellId}`);
+        const typing = document.getElementById(`typing-${cellId}`);
+        const cell = document.getElementById(`cell-${cellId}`);
+        const thinkingWrap = document.getElementById(`thinking-wrap-${cellId}`);
+        const thinkingEl = document.getElementById(`thinking-${cellId}`);
         if (!content) return;
 
-        if (done) {
-          // Agent finished
-          typing.classList.remove('visible');
-          cell.classList.remove('active');
-          activeAgents = Math.max(0, activeAgents - 1);
-          agentCount.textContent = `${activeAgents}/${TOTAL_AGENTS} agentes activos`;
-
-          if (activeAgents === 0) {
-            isFiring = false;
-            sendBtn.disabled = false;
-            btnLabel.textContent = 'DISPARAR ENJAMBRE';
-            statusMsg.textContent = `Respuesta completa — ${new Date().toLocaleTimeString()}`;
-            showExportBtn();   // all 9 done → reveal Export
+        if (data.thinking) {
+          cellThinkingText[cellId] += String(data.thinking);
+          if (thinkingWrap && thinkingEl) {
+            thinkingWrap.classList.remove('hidden');
+            thinkingEl.textContent = cellThinkingText[cellId];
           }
-        } else if (token) {
-          // Append streaming token
-          content.textContent += token;
+        }
 
-          // Smart auto-scroll: only if user hasn't scrolled up
+        if (data.token) {
+          cellRawText[cellId] += String(data.token);
+          content.innerHTML = renderSafeMarkdown(cellRawText[cellId]);
           const nearBottom = content.scrollHeight - content.clientHeight - content.scrollTop < 60;
           if (nearBottom) content.scrollTop = content.scrollHeight;
         }
+
+        if (data.error) {
+          cellError[cellId] = true;
+          cell?.classList.add('cell-error');
+        }
+
+        if (data.done && !finishedCells.has(cellId)) {
+          finishedCells.add(cellId);
+          typing?.classList.remove('visible');
+          cell?.classList.remove('active');
+          activeAgents = Math.max(0, TOTAL_AGENTS - finishedCells.size);
+          agentCount.textContent = `${activeAgents}/${TOTAL_AGENTS} agentes activos`;
+
+          if (finishedCells.size >= TOTAL_AGENTS) {
+            const wasCancelled = Boolean(data.cancelled);
+            isFiring = false;
+            stopBtn.classList.add('hidden');
+            btnLabel.textContent = 'DISPARAR ENJAMBRE';
+            updateSendBtnState();
+            statusMsg.textContent = wasCancelled
+              ? `Enjambre cancelado — ${new Date().toLocaleTimeString()}`
+              : `Respuesta completa — ${new Date().toLocaleTimeString()}`;
+
+            if (!wasCancelled) {
+              // Auto-seed Catalizador (F2B) into multi-turn history if valid
+              const f2b = cellRawText[4]?.trim();
+              if (f2b && !cellError[4] && currentPrompt) {
+                history.push({ role: 'user', content: currentPrompt });
+                history.push({ role: 'assistant', content: f2b });
+                if (history.length > 6) history = history.slice(-6);
+                updateHistoryBadge();
+              }
+              showExportGroup();
+            }
+          }
+        }
       } catch (e) {
-        console.error('[MHLG] Packet parse error:', e);
+        console.error('[MRHLG] Packet parse error:', e);
       }
     };
   }
 
-  // ── Fire ───────────────────────────────────────────────────────────────────
+  // ── Fire & Cancel ──────────────────────────────────────────────────────────
   function fireSwarm() {
     const text = promptInput.value.trim();
     if (!text || ws?.readyState !== WebSocket.OPEN || isFiring) return;
 
-    currentPrompt = text;             // store for export
-    exportBtn.classList.add('hidden'); // hide Export until new run completes
-    clearTimeout(exportFallback);
+    currentPrompt = text;
+    currentModel = modelSelect.value || 'gemma4:e4b';
+    const temp = Math.max(0, Math.min(1.5, parseFloat(tempInput.value) || 0.85));
+    const maxWords = Math.max(50, Math.min(600, parseInt(wordsInput.value, 10) || 200));
 
-    // Fallback: show Export after 30 s even if some done packets never arrived
-    exportFallback = setTimeout(() => {
-      if (isFiring || currentPrompt) showExportBtn();
-    }, 30_000);
+    exportGroup.classList.add('hidden');
+    if (exportFallback !== null) clearTimeout(exportFallback);
+    exportFallback = window.setTimeout(() => {
+      if (currentPrompt && cellRawText.some((t) => t.length > 0)) showExportGroup();
+    }, 45_000);
 
-    // Clear all cells
     clearCells();
+    finishedCells.clear();
 
-    // Mark all cells active
     for (let i = 0; i < TOTAL_AGENTS; i++) {
       document.getElementById(`cell-${i}`)?.classList.add('active');
       document.getElementById(`typing-${i}`)?.classList.add('visible');
@@ -490,118 +1098,226 @@
 
     activeAgents = TOTAL_AGENTS;
     isFiring = true;
-    sendBtn.disabled = true;
+    stopBtn.classList.remove('hidden');
     btnLabel.textContent = 'PROCESANDO…';
     agentCount.textContent = `${TOTAL_AGENTS}/${TOTAL_AGENTS} agentes activos`;
-    statusMsg.textContent = `Prompt enviado: "${text.slice(0, 60)}${text.length > 60 ? '…' : ''}"`;
+    statusMsg.textContent = `Prompt enviado (${currentModel}): "${text.slice(0, 55)}${text.length > 55 ? '…' : ''}"`;
+    updateSendBtnState();
 
-    ws.send(JSON.stringify({ prompt: text }));
+    ws.send(
+      JSON.stringify({
+        action: 'prompt',
+        prompt: text,
+        model: currentModel,
+        temperature: temp,
+        max_words: maxWords,
+        think: thinkToggle.checked,
+        use_memory: memoryToggle.checked,
+        history,
+      })
+    );
   }
 
-  // ── Clear ──────────────────────────────────────────────────────────────────
+  function cancelSwarm() {
+    if (!isFiring || ws?.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ action: 'cancel' }));
+    statusMsg.textContent = 'Cancelando enjambre…';
+  }
+
   function clearCells() {
+    finishedCells.clear();
     for (let i = 0; i < TOTAL_AGENTS; i++) {
+      cellRawText[i] = '';
+      cellThinkingText[i] = '';
+      cellError[i] = false;
       const c = document.getElementById(`content-${i}`);
       const t = document.getElementById(`typing-${i}`);
       const cell = document.getElementById(`cell-${i}`);
-      if (c) c.textContent = '';
+      const tw = document.getElementById(`thinking-wrap-${i}`);
+      const th = document.getElementById(`thinking-${i}`);
+      if (c) c.innerHTML = '';
       if (t) t.classList.remove('visible');
-      if (cell) cell.classList.remove('active');
+      if (cell) {
+        cell.classList.remove('active');
+        cell.classList.remove('cell-error');
+      }
+      if (tw) tw.classList.add('hidden');
+      if (th) th.textContent = '';
     }
     activeAgents = 0;
     agentCount.textContent = `0/${TOTAL_AGENTS} agentes activos`;
     statusMsg.textContent = 'Celdas limpias — listo.';
   }
 
-  // ── Export ─────────────────────────────────────────────────────────────────
-  // Agent metadata mirrors SYSTEM_DIRECTIVES in main.rs / AGENTS in mhlg_cli.py
-  const AGENT_META = [
-    { label: 'F1A: Arquitecto',         row: 'TESIS'     },
-    { label: 'F1B: Pragmático',         row: 'TESIS'     },
-    { label: 'F1C: Explorador',         row: 'TESIS'     },
-    { label: 'F2A: Traductor',          row: 'SÍNTESIS'  },
-    { label: 'F2B: Catalizador',        row: 'SÍNTESIS'  },
-    { label: 'F2C: Orquestador',        row: 'SÍNTESIS'  },
-    { label: 'F3A: Crítico Socrático',  row: 'ANTÍTESIS' },
-    { label: 'F3B: Ciberseguro',        row: 'ANTÍTESIS' },
-    { label: 'F3C: Critico', row: 'ANTÍTESIS' },
-  ];
+  // ── Export (Unified v0.4 Schema) ───────────────────────────────────────────
+  function buildTimestamp(): { iso: string; slug: string } {
+    const d = new Date();
+    const pad = (n: number, len = 2) => String(n).padStart(len, '0');
+    const yyyy = d.getUTCFullYear();
+    const mm = pad(d.getUTCMonth() + 1);
+    const dd = pad(d.getUTCDate());
+    const hh = pad(d.getUTCHours());
+    const mi = pad(d.getUTCMinutes());
+    const ss = pad(d.getUTCSeconds());
+    const ms = pad(d.getUTCMilliseconds(), 3);
+    return {
+      iso: `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}.${ms}Z`,
+      slug: `${yyyy}${mm}${dd}_${hh}${mi}${ss}_${ms}`,
+    };
+  }
 
-  function exportSession() {
-    const ts  = new Date().toISOString();
-    const slug = ts.replace(/[:.]/g, '-').slice(0, 19);
-
-    // Collect cell content from DOM
+  function buildExportData() {
+    const { iso, slug } = buildTimestamp();
     const agents = AGENT_META.map((meta, i) => ({
-      cell_id:  i,
-      label:    meta.label,
-      row:      meta.row,
-      response: document.getElementById(`content-${i}`)?.textContent ?? '',
+      cell_id: i,
+      label: meta.label,
+      row: meta.row,
+      directive: meta.directive,
+      response: cellRawText[i] || '',
+      thinking: cellThinkingText[i] || '',
+      error: cellError[i],
     }));
+    return { iso, slug, agents };
+  }
 
-    // ── JSON ──────────────────────────────────────────────────────────────────
+  function exportJson() {
+    const { iso, slug, agents } = buildExportData();
     const jsonDoc = {
-      timestamp:  ts,
-      source:     'browser',
-      prompt:     currentPrompt,
+      timestamp: iso,
+      model: currentModel,
+      source: 'browser',
+      prompt: currentPrompt,
       agents,
     };
-    downloadBlob(
-      `mhlg_${slug}.json`,
-      JSON.stringify(jsonDoc, null, 2),
-      'application/json'
-    );
+    downloadBlob(`mhlg_${slug}.json`, JSON.stringify(jsonDoc, null, 2), 'application/json');
+  }
 
-    // ── Markdown ──────────────────────────────────────────────────────────────
+  function exportMarkdown() {
+    const { iso, slug, agents } = buildExportData();
     const sections = [
-      { title: '🔺 TESIS — Expansión',      ids: [0,1,2] },
-      { title: '🔀 SÍNTESIS — Conexión',     ids: [3,4,5] },
-      { title: '🔻 ANTÍTESIS — Restricción', ids: [6,7,8] },
+      { title: '🔺 TESIS — Expansión', ids: [0, 1, 2] },
+      { title: '🔀 SÍNTESIS — Conexión', ids: [3, 4, 5] },
+      { title: '🔻 ANTÍTESIS — Restricción', ids: [6, 7, 8] },
     ];
-    let md = `# 🧬 MHLG Swarm Export\n\n`;
+    let md = `# 🧬 MRHLG Swarm Export\n\n`;
     md += `| Campo | Valor |\n|---|---|\n`;
-    md += `| Fecha | \`${ts}\` |\n`;
+    md += `| Fecha | \`${iso}\` |\n`;
+    md += `| Modelo | \`${currentModel}\` |\n`;
     md += `| Fuente | \`browser\` |\n\n`;
     md += `## 💬 Prompt\n\n`;
-    currentPrompt.split('\n').forEach(l => { md += `> ${l}\n`; });
+    currentPrompt.split('\n').forEach((l) => {
+      md += `> ${l}\n`;
+    });
     md += `\n---\n\n`;
     sections.forEach(({ title, ids }) => {
       md += `## ${title}\n\n`;
-      ids.forEach(i => {
+      ids.forEach((i) => {
         md += `### ${agents[i].label}\n\n${agents[i].response || '_Sin respuesta_'}\n\n`;
+        if (agents[i].thinking.trim()) {
+          md += `<details><summary>Razonamiento</summary>\n\n${agents[i].thinking.trim()}\n\n</details>\n\n`;
+        }
       });
       md += `---\n\n`;
     });
     downloadBlob(`mhlg_${slug}.md`, md, 'text/markdown');
   }
 
-  function downloadBlob(filename, content, mimeType) {
-    const blob = new Blob([content], { type: mimeType + ';charset=utf-8' });
-    const url  = URL.createObjectURL(blob);
-    const a    = Object.assign(document.createElement('a'), { href: url, download: filename });
+  function downloadBlob(filename: string, content: string, mimeType: string) {
+    const blob = new Blob([content], { type: `${mimeType};charset=utf-8` });
+    const url = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement('a'), { href: url, download: filename });
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  // ── Event Listeners ────────────────────────────────────────────────────────
-  sendBtn.addEventListener('click', fireSwarm);
-  exportBtn.addEventListener('click', exportSession);
-  clearBtn.addEventListener('click', () => {
-    if (!isFiring) { clearCells(); exportBtn.classList.add('hidden'); }
-  });
-  promptInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') fireSwarm();
-  });
+  // ── Per-Cell Actions & Modal ───────────────────────────────────────────────
+  function openModal(cellId: number) {
+    modalCellId = cellId;
+    const meta = AGENT_META[cellId];
+    modalTitle.textContent = meta.label;
+    modalBadge.textContent = meta.row;
+    modalBadge.className = `cell-badge badge-${cellId < 3 ? 'thesis' : cellId < 6 ? 'connect' : 'anti'}`;
+    if (cellThinkingText[cellId]?.trim()) {
+      modalThinkingWrap.classList.remove('hidden');
+      modalThinking.textContent = cellThinkingText[cellId];
+    } else {
+      modalThinkingWrap.classList.add('hidden');
+      modalThinking.textContent = '';
+    }
+    modalContent.innerHTML = renderSafeMarkdown(cellRawText[cellId] || '_Sin respuesta_');
+    cellModal.showModal();
+  }
 
-  // Enable send button when user types
-  promptInput.addEventListener('input', () => {
-    if (!isFiring && ws?.readyState === WebSocket.OPEN) {
-      sendBtn.disabled = promptInput.value.trim().length === 0;
+  document.getElementById('mosaic')?.addEventListener('click', async (ev: MouseEvent) => {
+    const target = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('.cell-act-btn');
+    if (!target) return;
+    const cellId = Number(target.dataset.cell);
+    const action = target.dataset.action;
+    if (Number.isNaN(cellId)) return;
+
+    if (action === 'copy') {
+      const text = cellRawText[cellId] || '';
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        statusMsg.textContent = `Copiado ${AGENT_META[cellId].label}`;
+      } catch {
+        statusMsg.textContent = 'No se pudo copiar al portapapeles.';
+      }
+    } else if (action === 'seed') {
+      const text = cellRawText[cellId]?.trim();
+      if (!text) return;
+      if (currentPrompt) {
+        history.push({ role: 'user', content: currentPrompt });
+      }
+      history.push({ role: 'assistant', content: `[${AGENT_META[cellId].label}] ${text}` });
+      if (history.length > 6) history = history.slice(-6);
+      updateHistoryBadge();
+      statusMsg.textContent = `Síntesis de ${AGENT_META[cellId].label} añadida al historial.`;
+    } else if (action === 'expand') {
+      openModal(cellId);
     }
   });
 
+  modalCloseBtn?.addEventListener('click', () => cellModal.close());
+  modalCopyBtn?.addEventListener('click', async () => {
+    const text = cellRawText[modalCellId] || '';
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      statusMsg.textContent = `Copiado ${AGENT_META[modalCellId].label}`;
+    } catch {
+      statusMsg.textContent = 'No se pudo copiar al portapapeles.';
+    }
+  });
+  cellModal?.addEventListener('click', (ev: MouseEvent) => {
+    if (ev.target === cellModal) cellModal.close();
+  });
+
+  // ── Event Listeners ────────────────────────────────────────────────────────
+  sendBtn.addEventListener('click', fireSwarm);
+  stopBtn.addEventListener('click', cancelSwarm);
+  exportJsonBtn.addEventListener('click', exportJson);
+  exportMdBtn.addEventListener('click', exportMarkdown);
+  clearBtn.addEventListener('click', () => {
+    if (!isFiring) {
+      clearCells();
+      exportGroup.classList.add('hidden');
+    }
+  });
+  historyResetBtn.addEventListener('click', () => {
+    history = [];
+    updateHistoryBadge();
+    statusMsg.textContent = 'Historial multi-turno limpiado.';
+  });
+  promptInput.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Enter') fireSwarm();
+  });
+  promptInput.addEventListener('input', updateSendBtnState);
+
   // ── Boot ───────────────────────────────────────────────────────────────────
+  updateHistoryBadge();
   connect();
 </script>

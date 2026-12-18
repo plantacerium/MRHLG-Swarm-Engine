@@ -6,4 +6,4 @@ ollama>=0.6.0
 
 # Server mode: WebSocket server for Astro frontend connection
 # Only needed when running: python mhlg_cli.py --serve
-websockets>=12.0
+websockets>=14.0
